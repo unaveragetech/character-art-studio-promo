@@ -1,7 +1,7 @@
 # Quick start
 
 ## Install
-Put `CharacterArtStudio.exe` and `CharacterArtStudio.pak` in the same folder and run the exe. Pages: Welcome →
+The easiest way is `Get-CAS.ps1` (see the README). By hand, first join the downloaded `.pak.001`–`.005` parts into `CharacterArtStudio.pak`. Then put `CharacterArtStudio.exe` and `CharacterArtStudio.pak` in the same folder and run the exe. Pages: Welcome →
 Location (install folder, optional separate library folder, free-space check) → Review (what goes where) →
 Install (live progress and details) → Done (launch). For unattended installs:
 
