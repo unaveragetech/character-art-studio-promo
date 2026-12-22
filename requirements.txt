@@ -1,0 +1,21 @@
+# Core (GPU build of torch recommended: https://pytorch.org/get-started/locally/)
+torch>=2.4
+diffusers>=0.35
+transformers>=4.57
+accelerate>=1.8
+safetensors>=0.5
+# Server
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9
+websockets>=13
+mcp>=1.2                # MCP server (studio_mcp.py)
+# Imaging
+pillow>=11
+numpy>=1.26
+opencv-python>=4.9
+imageio-ffmpeg>=0.5     # MP4 export
+requests>=2.31
+# Voice engine (CPU): run `python setup_voice.py` — installs kokoro-onnx + qwen-asr into .venv-voice, not into this environment
+# Optional: vision-guided repair needs a vision-capable model served by Ollama (https://ollama.com),
+# e.g.  ollama pull qwen3-vl:4b

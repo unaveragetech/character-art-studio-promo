@@ -1,0 +1,13 @@
+library/
+__pycache__/
+*.log
+*.err
+.venv-voice/
+models/voice/
+models/cutout/
+tmp_voice/
+build/venv/
+build/dist/
+build/work/
+build/release/
+build/stage/

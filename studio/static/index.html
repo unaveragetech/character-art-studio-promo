@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Character Art Studio</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%238b5cf6'/><stop offset='.5' stop-color='%23d946ef'/><stop offset='1' stop-color='%23f59e0b'/></linearGradient></defs><rect width='32' height='32' rx='9' fill='url(%23g)'/><path d='M16 6l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' fill='white'/></svg>">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div class="aurora"><i></i><i></i><i></i></div>
+  <div class="grain"></div>
+  <div id="app">
+    <nav class="rail" id="rail">
+      <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 3v4M21 5h-4M5 17v4M7 19H3"/></svg></div>
+      <div class="spacer" id="spacer"></div>
+    </nav>
+    <div class="main">
+      <header class="topbar">
+        <h1 id="title">Create</h1>
+        <div class="grow"></div>
+        <div class="row" id="topbtns"></div>
+        <div class="pill" id="vrammeter" style="display:none">VRAM <div class="meter"><b></b></div></div>
+        <div class="pill" id="enginepill"><span class="dot"></span>Starting…</div>
+      </header>
+      <section class="view create" id="v-create"></section>
+      <section class="view gallery" id="v-gallery"></section>
+      <section class="view edit" id="v-edit"></section>
+      <section class="view story" id="v-story"></section>
+      <section class="view voice" id="v-voice"></section>
+      <section class="view vfx" id="v-vfx"></section>
+    </div>
+  </div>
+  <div class="queue" id="queue"></div>
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>
