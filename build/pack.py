@@ -85,6 +85,8 @@ def collect(test_dir: str | None):
     for p in sorted(vork.rglob("*")):                       # GPU VFX engine, found by studio/vork.py in <app>/vork
         if p.is_file():
             items.append(("vork/" + p.relative_to(vork).as_posix(), p, False))
+    for n in ("LICENSE", "NOTICE.md"):                      # the licence must travel with every distribution
+        items.append((n, ROOT / n, False))
     for p in sorted((ROOT / "models").rglob("*")):
         if p.is_file():
             items.append(("models/" + p.relative_to(ROOT / "models").as_posix(), p, False))

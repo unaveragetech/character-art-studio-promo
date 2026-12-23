@@ -8,6 +8,7 @@ import { initEdit } from './edit.js';
 import { initVoice } from './voice.js';
 import { initVfx } from './vfx.js';
 import { openModels } from './models.js';
+import { openAbout } from './about.js';
 import { initHelp, openGuide, startTour, tourSeen } from './help.js';
 
 const VIEWS = [
@@ -121,7 +122,8 @@ async function boot() {
   connectWS();
   initHelp();
   $('#topbtns').append(h('button', { class: 'btn sm', title: 'Guided tour', onclick: startTour }, icon('play'), 'Tour'),
-    h('button', { class: 'btn sm', title: 'Guide and shortcuts (?)', onclick: () => openGuide() }, icon('sparkles'), 'Guide'));
+    h('button', { class: 'btn sm', title: 'Guide and shortcuts (?)', onclick: () => openGuide() }, icon('sparkles'), 'Guide'),
+    h('button', { class: 'btn sm', title: 'Credits and licence', onclick: openAbout }, 'About'));
   if (!tourSeen()) setTimeout(startTour, 1600);
   if (S.status.engine.state === 'error') toast(S.status.engine.message, 'err');
 }

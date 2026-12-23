@@ -240,5 +240,7 @@ Out of the box a storyboard renders with: the active model's own step count (Hyp
 `build/studio.spec` (PyInstaller) then `build/pack.py`.
 
 ## Licence and attribution
+
+The app shows this credit on its **About** screen (button in the top bar).
 [SDUC License v1.1](LICENSE): source-available, not OSI open source. Commercial use requires visible credit.
 **Credit: Tcoder-beelzebub and The Infi Dev Team.** Bundled models and libraries keep their own licences: see [NOTICE.md](NOTICE.md).

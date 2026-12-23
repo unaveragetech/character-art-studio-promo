@@ -1,6 +1,6 @@
 # Character Art Studio one-step download: fetches the release parts, verifies them, rebuilds the installer and runs it.
 #   powershell -ExecutionPolicy Bypass -File .\Get-CAS.ps1
-param([string]$Dir = "$PWD\CharacterArtStudio-Setup", [string]$Tag = "v3.0")
+param([string]$Dir = "$PWD\CharacterArtStudio-Setup", [string]$Tag = "v3.1")
 $ErrorActionPreference = 'Stop'
 $base = "https://github.com/unaveragetech/character-art-studio-promo/releases/download/$Tag"
 New-Item -ItemType Directory -Force $Dir | Out-Null
