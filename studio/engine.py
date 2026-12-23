@@ -386,11 +386,17 @@ class Engine:
         return torch.randn((1, 4, h // 8, w // 8), generator=g, dtype=torch.float32)
 
     # ------------------------------------------------------------ core runs
-    def eff_steps(self, n) -> int:
-        """Never run a distilled model below the step count it was trained for (a 4-step LoRA at 2 steps has half the sharpness and smeared detail);
-        asking for more is fine. This covers every caller: Create, storyboards, repairs, upscales, transitions."""
+    def eff_steps(self, n=None) -> int:
+        """Keep a distilled model at the step count it was trained for. Below it, a 4-step LoRA at 2 steps has half the
+        sharpness and smeared detail; above it, a 1-step model (SDXS, max_steps=1) dissolves into fog at 2 steps.
+        No count given means the active model's own default. This covers every caller: Create, game recipes,
+        storyboards, repairs, upscales, transitions."""
         m = self.model or {}
-        return max(int(n), int(m.get("min_steps", 1)))
+        steps = int(n) if n else int(m.get("steps", 2))
+        steps = max(steps, int(m.get("min_steps", 1)))
+        if m.get("max_steps"):
+            steps = min(steps, int(m["max_steps"]))
+        return steps
 
     def _check(self):
         if self.cancel_flag.is_set():
@@ -451,7 +457,7 @@ class Engine:
             guidance = float(p.get("guidance", 0.0))
             neg = self.encode(p.get("negative", ""), cs) if guidance > 1.0 else None
             w, h = snap(p["width"]), snap(p["height"])
-            steps, seed = self.eff_steps(p.get("steps", 2)), int(p["seed"])
+            steps, seed = self.eff_steps(p.get("steps")), int(p["seed"])
             try:
                 self._arm(p.get("refs"), emb, w, h, float(p.get("ref_strength", 1.0)), seed)
                 try:
@@ -527,7 +533,7 @@ class Engine:
             seed = int(a["seed"]) if t < 0.5 else int(b["seed"])
             self._arm(p.get("refs"), emb, w, h, float(p.get("ref_strength", 1.0)), seed)
             try:
-                return self._txt2img(emb, None, noise, w, h, self.eff_steps(p.get("steps", 2)), 0.0, seed, on_step)
+                return self._txt2img(emb, None, noise, w, h, self.eff_steps(p.get("steps")), 0.0, seed, on_step)
             finally:
                 self._disarm()
 
@@ -549,6 +555,6 @@ class Engine:
                 seed = int(a["seed"]) if t < 0.5 else int(b["seed"])
             self._arm(p.get("refs"), emb, w, h, float(p.get("ref_strength", 1.0)), seed)
             try:
-                return self._img2img(emb, None, mix, strength, self.eff_steps(p.get("steps", 2)), float(p.get("guidance", 0.0)) if float(p.get("guidance", 0.0)) <= 1.0 else 0.0, seed, on_step)
+                return self._img2img(emb, None, mix, strength, self.eff_steps(p.get("steps")), float(p.get("guidance", 0.0)) if float(p.get("guidance", 0.0)) <= 1.0 else 0.0, seed, on_step)
             finally:
                 self._disarm()

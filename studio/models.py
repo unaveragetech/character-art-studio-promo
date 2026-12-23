@@ -40,7 +40,7 @@ BUILTIN = [
          note="DreamShaper 8 distilled with LCM: moody, realistic-painterly looks in 4-8 steps. Also works with the LCM sampler (guidance 1-1.5).",
          license="CreativeML OpenRAIL-M"),
     dict(id="sdxs", name="SDXS-512 DreamShaper", repo="IDKiro/sdxs-512-dreamshaper", family="sd15", role="fast", steps=1, guidance=0.0, scheduler="euler_a",
-         size=512, vram_gb=1.1, download_gb=1.9, ref=True, speed="~0.08 s", min_steps=1,
+         size=512, vram_gb=1.1, download_gb=1.9, ref=True, speed="~0.08 s", min_steps=1, max_steps=1,
          note="One-step distilled SD 1.5: about 3x faster than SD-Turbo and under half the VRAM. Great for drafts, big batches and tight GPUs.",
          license="OpenRAIL++"),
 ]

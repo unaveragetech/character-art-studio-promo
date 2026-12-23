@@ -1,19 +1,21 @@
 # Core (GPU build of torch recommended: https://pytorch.org/get-started/locally/)
 torch>=2.4
-diffusers>=0.35
-transformers>=4.57
+diffusers>=0.35,<0.36   # newer diffusers needs a huggingface-hub that transformers 4.x cannot use
+transformers>=4.57,<5   # 5.x removed CLIPTextModel.text_model, which the engine reads
 accelerate>=1.8
 safetensors>=0.5
+peft                    # loads/fuses the Hyper-SD LoRA of the default model
 # Server
 fastapi>=0.115
 uvicorn>=0.30
 python-multipart>=0.0.9
 websockets>=13
-mcp>=1.2                # MCP server (studio_mcp.py)
+mcp>=1.2,<2             # MCP server (studio_mcp.py); 2.x removed mcp.server.fastmcp
 # Imaging
 pillow>=11
 numpy>=1.26
-opencv-python>=4.9
+opencv-python>=4.9,<5   # 5.x removed cv2.CascadeClassifier, used by the face-crop fallback
+onnxruntime             # ISNet cut-out (remove_background method=model) and YuNet face detection
 imageio-ffmpeg>=0.5     # MP4 export
 requests>=2.31
 # Voice engine (CPU): run `python setup_voice.py` — installs kokoro-onnx + qwen-asr into .venv-voice, not into this environment

@@ -387,7 +387,12 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
         return {"canonical": cand[idx]}
 
     def gen_params(spec, w, h, seed, **extra):
-        return dict(width=w, height=h, steps=int(spec.get("steps", 2)), seed=seed, guidance=0.0, scheduler="euler_a", **extra)
+        # Defaults come from the active model, never a hardcoded count: SDXS is 1-step and 2 steps
+        # dissolves it into fog, while the Hyper-SD default needs its 4. Spec values still win.
+        m = engine.model or {}
+        return dict(width=w, height=h, steps=int(spec.get("steps") or m.get("steps", 2)), seed=seed,
+                    guidance=float(spec.get("guidance", m.get("guidance", 0.0))),
+                    scheduler=spec.get("scheduler") or m.get("scheduler", "euler_a"), **extra)
 
     def run_character_create(job, spec):
         name = spec["name"]
@@ -668,7 +673,9 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
         rng = random.Random(spec.get("seed"))
         seeds = [rng.randint(0, 2**31 - 1) for _ in range(K)]
         keys = [{"prompt": prompt, "seed": s} for s in seeds]
-        common = dict(width=gw, height=gh, steps=int(spec.get("steps", 2)), scheduler="euler_a", clip_skip=1)
+        m = engine.model or {}
+        common = dict(width=gw, height=gh, steps=int(spec.get("steps") or m.get("steps", 2)),
+                      scheduler=spec.get("scheduler") or m.get("scheduler", "euler_a"), clip_skip=1)
         segs = K if loop else K - 1
         counts = [n // segs + (1 if i < n % segs else 0) for i in range(segs)]
         job.update(total=n, message=f"Rendering {kind}")

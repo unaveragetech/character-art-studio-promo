@@ -202,7 +202,14 @@ _HAAR = None
 def haar_faces(img: Image.Image) -> list[dict]:
     global _HAAR
     if _HAAR is None:
-        _HAAR = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        if not hasattr(cv2, "CascadeClassifier"):   # opencv-python 5.x removed it; no detector beats a 500
+            _HAAR = False
+        else:
+            _HAAR = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+            if _HAAR.empty():
+                _HAAR = False
+    if not _HAAR:
+        return []
     g = cv2.cvtColor(np.asarray(img.convert("RGB")), cv2.COLOR_RGB2GRAY)
     found = _HAAR.detectMultiScale(g, scaleFactor=1.1, minNeighbors=6, minSize=(24, 24))
     return [{"kind": "face", "box": [float(x), float(y), float(x + w), float(y + h)]} for x, y, w, h in found]
