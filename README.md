@@ -72,7 +72,7 @@ Install the CUDA build of PyTorch. Image models download from Hugging Face on fi
 ```
 
 ## Docs
-[Quick start](docs/QUICKSTART.md) · [Features](docs/FEATURES.md) · [MCP and agents](docs/MCP_AGENTS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+[Quick start](docs/QUICKSTART.md) · [Features](docs/FEATURES.md) · [MCP and agents](docs/MCP_AGENTS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Agent setup page](https://unaveragetech.github.io/character-art-studio-promo/)
 
 ## Views
 | View | What it does |

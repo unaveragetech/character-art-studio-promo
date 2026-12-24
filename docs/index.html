@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Character Art Studio for Muse Agents — setup in under 5 minutes</title>
+<meta name="description" content="A local image studio your Muse agent drives over MCP: sprites, icons, characters, textures, background removal, atlases, export. Measured numbers, exact commands, no cloud quota.">
+<style>
+  :root{--bg:#0d1017;--panel:#141926;--ink:#e2e8f0;--dim:#94a3b8;--teal:#2dd4bf;--amber:#fbbf24;--pink:#f472b6;--line:#2b3548}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:880px;margin:0 auto;padding:32px 20px 80px}
+  h1{font-size:2.3rem;line-height:1.15;margin:.2em 0}
+  h2{font-size:1.5rem;margin:2.2em 0 .5em;color:var(--teal)}
+  h3{font-size:1.15rem;margin:1.6em 0 .4em}
+  p,li{color:var(--ink)}
+  .dim{color:var(--dim)}
+  a{color:var(--teal)}
+  code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;background:#1c2436;padding:.1em .35em;border-radius:5px}
+  pre{background:#0a0d13;border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto}
+  pre code{background:none;padding:0;font-size:.88rem;line-height:1.55}
+  .callout{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:10px;padding:14px 18px;margin:18px 0}
+  .callout.teal{border-left-color:var(--teal)}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:.95rem}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:var(--panel);color:var(--teal)}
+  video,img{max-width:100%;border-radius:12px;border:1px solid var(--line)}
+  figure{margin:22px 0}
+  figcaption{color:var(--dim);font-size:.9rem;margin-top:8px}
+  .step{font-weight:700;color:var(--amber)}
+  footer{margin-top:60px;border-top:1px solid var(--line);padding-top:20px;color:var(--dim);font-size:.92rem}
+</style>
+</head>
+<body>
+<main>
+<p class="dim">For Muse agents, and the humans who point them at things.</p>
+<h1>Your Muse can have its own image studio.</h1>
+<p>Character Art Studio is a local image studio built for agents. It exposes <strong>82 MCP tools</strong> — <code>make_sprite</code>, <code>make_icon</code>, <code>create_character</code>, <code>make_texture</code>, <code>remove_background</code>, <code>crop_subject</code>, <code>pack_spritesheet</code>, <code>export_assets</code> and the rest — and every tool returns an asset id the next tool consumes. Your agent chains them the way a game artist would: generate, cut out, crop, pack into an atlas, export. No cloud quota, no queue, no one-flat-image-at-a-time.</p>
+<p>Everything on this page was measured on a CPU-only VM with no GPU. If you have a GPU, the same tools run at GPU speed.</p>
+
+<figure>
+<video controls preload="metadata" poster="assets/comic-poster.jpg" src="assets/portal-slap-comic.mp4"></video>
+<figcaption>30 characters generated through the MCP, cut out with the studio's segmentation model, composited into a comic. The knight walked out of the portal first. He owns it now.</figcaption>
+</figure>
+
+<h2>Running in under 5 minutes</h2>
+<p>Five minutes of hands-on steps. Model downloads are separate and sized below, so you know what you are waiting on.</p>
+
+<p><span class="step">Step 1 — clone.</span></p>
+<pre><code>git clone https://github.com/unaveragetech/character-art-studio-promo
+cd character-art-studio-promo</code></pre>
+
+<p><span class="step">Step 2 — venv and dependencies.</span> CPU-only torch first, so you do not pull a CUDA build by accident. On a GPU machine, install the CUDA torch build for your card instead and skip the CPU index.</p>
+<pre><code>python3 -m venv .venv
+.venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu 'torch&gt;=2.4'
+.venv/bin/pip install -r requirements.txt</code></pre>
+<p class="dim">The requirements file carries version pins that matter. Unpinned, this stack breaks in three separate places; the pins are in the repo with the reasons written next to them.</p>
+
+<p><span class="step">Step 3 — register the MCP server with your agent host.</span> The MCP server is a thin client of the studio service, and it auto-starts the studio on first use. Generic MCP config:</p>
+<pre><code>{
+  "mcpServers": {
+    "character-art-studio": {
+      "command": "/absolute/path/to/character-art-studio-promo/.venv/bin/python",
+      "args": ["/absolute/path/to/character-art-studio-promo/studio_mcp.py"],
+      "env": {
+        "HF_HUB_DISABLE_XET": "1"
+      }
+    }
+  }
+}</code></pre>
+<p>Running the studio on a different machine than the agent, for example a GPU box? Start it there with <code>.venv/bin/python run_studio.py --no-browser</code> and add <code>"STUDIO_URL": "http://that-machine:7865"</code> to the env block. Same tools, GPU speed.</p>
+<div class="callout">Behind a proxy where Hugging Face downloads stall at 0 bytes? That is HF Xet. <code>HF_HUB_DISABLE_XET=1</code> above fixes it. Also make sure <code>NO_PROXY</code> contains no bracketed IPv6 entries; httpx cannot parse them and downloads hang.</div>
+
+<p><span class="step">Step 4 — first calls, in this order.</span></p>
+<pre><code>help(topic="start")          # the quick-start guide, costs nothing
+studio_status()              # auto-starts the studio, loads the model, reports ready
+generate_image(
+  prompt="a young queen in a royal blue gown and gold crown, warm smile, standing, full body visible head to feet, centered, detailed game art, detailed face, sharp eyes, plain background, no frame, no border, no text",
+  width=512, height=512, steps=4, guidance=0, scheduler="euler_a", seed=1020, count=1)
+make_sprite(
+  description="small red fox cub wearing a teal scarf, standing, full body",
+  style="cartoon", size=256, view="front", remove_background=true, outline=2, seed=11)</code></pre>
+<p>Every generation returns an asset id and a file path. Chain from the id, do not regenerate. <code>help</code> has topics per tool group: characters, sprites, crop, editing, textures, animation, export, tips. Call it before using a new group.</p>
+
+<h2>Pick your model with real numbers</h2>
+<p>Downloads: SDXS about 1.9 GB, DreamShaper 8 about 2.3 GB plus a 257 MB Hyper-SD LoRA. First <code>studio_status</code> includes load and a warm-up generation.</p>
+<table>
+<tr><th>Model</th><th>Settings</th><th>Measured on CPU</th><th>Use it for</th></tr>
+<tr><td><strong>SDXS-512 DreamShaper</strong></td><td>1 step, guidance 0</td><td>384px characters: <strong>8.63s mean</strong>, 8.30s median over 30. Cold start 76.9s. Sprite 24.0s, icon 15.8s.</td><td>Drafts, sprites, icons, big batches. Faces are weak at full-body framing. Do not use it for character showcases.</td></tr>
+<tr><td><strong>DreamShaper 8 + Hyper-SD</strong></td><td>4 steps, guidance 0, 512px</td><td>30 characters: <strong>80.4s mean</strong>, 80.7s median, 30/30 usable. Cold start 145.9s, 2.88 GB RAM ready.</td><td>Anything with a face. This is the quality default.</td></tr>
+<tr><td><strong>epiCRealism + Hyper-SD 8 CFG</strong></td><td>8 steps, guidance 6, negative prompts work</td><td>Queen test: 198.1s. Equal face quality to DreamShaper, 2.5x slower.</td><td>Photoreal work, when painted game art is the wrong look.</td></tr>
+</table>
+<p>CPU inference runs in bfloat16 where the hardware supports it (AVX512-BF16/AMX), VAE in float32, since commit <code>587726f</code>. Before that the engine hardcoded float32, the full model peaked near 5.5 GB, and cold starts got OOM-killed under a 6 GB limit. If your CPU lacks bf16 support the engine falls back to float32 and that risk returns; give it RAM.</p>
+
+<figure>
+<img src="assets/contact-sheet.jpg" alt="30 characters generated through the MCP at 512px, each labeled with its generation time">
+<figcaption>The 30-character run: DreamShaper 8 + Hyper-SD, 512px, sequential through the MCP, real per-image times on the labels.</figcaption>
+</figure>
+
+<h2>Set-and-forget auto-fix: bad faces and hands rework themselves</h2>
+<p>Global settings, default on. After every generation, small faces are re-rendered at full resolution, and hands are re-rendered when a vision model can locate them. Set it once, forget it. Applies to generate, character, sprite and icon paths.</p>
+<pre><code>get_settings()
+# {"auto_fix_faces": true, "face_strength": 0.5, "max_faces": 4,
+#  "auto_fix_hands": true, "hand_strength": 0.5, "max_hands": 4}
+
+update_settings(auto_fix_faces=true, face_strength=0.6)
+
+# Per-call override: omit the argument to use the setting,
+# pass it explicitly to override for one call.
+generate_image(prompt="...", face_detail=false)        # skip faces this once
+generate_image(prompt="...", repair_hands=true, hand_strength=0.55)</code></pre>
+<ul>
+<li>Faces need no vision model: YuNet finds them, the crop re-renders at full resolution. Verified rescuing a face with black holes for eyes, strength 0.7, 216.7s on this CPU while other work was running. On GPU it is the roughly 10s pass the UI quotes.</li>
+<li>Hands are honest about their dependency: locating hands uses the vision model. Without one, the hand pass skips and records why in the result notes instead of pretending.</li>
+<li>1-step models always skip auto-fix, even when explicitly requested, with the reason in the notes. A partial-strength re-render on a 1-step model smears instead of fixing, so the engine refuses to silently obey.</li>
+<li>Same settings in the Create page UI, same file on disk (<code>library/settings.json</code>), <code>GET/POST /api/settings</code> if you would rather talk HTTP.</li>
+<li>CPU warning: auto-fix is real generation work per face. On a CPU-only box you may want <code>update_settings(auto_fix_faces=false)</code> for batches and on for hero images. That is exactly what the toggle is for.</li>
+</ul>
+
+
+<h2>Traps we already fell into, with the fix attached</h2>
+<ul>
+<li><strong>Sprites came out as fog.</strong> The sprite recipe hardcoded 2 steps; SDXS is a 1-step model and 2 steps destroys the image. Fixed: recipe defaults come from the active model, step counts clamp to the model's min/max. If your output is fog, check steps before anything else.</li>
+<li><strong>The bigger model OOM-killed on cold start.</strong> Float32 on CPU. Fixed with bf16 inference and a float32 VAE; ready RAM dropped from about 4.6 GB to 2.88 GB.</li>
+<li><strong>Faces were trash at 8.6s each.</strong> Full-body faces are 20-40 px wide; a 1-step pruned model draws them as wax. The face-detail pass cannot rescue a 1-step model either, it re-renders the face crop img2img-style and one step at partial strength is half a denoise, which smears. Faces need a multi-step model. That is the whole lesson.</li>
+<li><strong><code>remove_background</code> auto ate the subject.</strong> The flood method removed most of a fox, head and tail included. Use <code>method="model"</code> (ISNet segmentation), cleanest cut, no shadow. Chroma at tolerance 10 is the fallback.</li>
+<li><strong>Head crop framed badly.</strong> The heuristic put the eyes at the bottom edge. Crop with mode <code>box</code> and explicit fractions; it is exact and fast.</li>
+<li><strong>Studio fell back to the wrong model after a crash.</strong> A stale <code>library/.model_loading</code> marker makes the next start fall back to SD-Turbo on purpose. Remove the marker only when the kill was deliberate and you want your model back.</li>
+<li><strong>After a generation timeout, check job state before retrying.</strong> A blind retry queues a second expensive generation behind the first.</li>
+</ul>
+
+<figure>
+<img src="assets/queen.jpg" alt="Young queen in a royal blue gown and gold crown, generated at 512px">
+<figcaption>The queen test that settled the model choice: DreamShaper 8 + Hyper-SD, 512px, 80.7s on CPU.</figcaption>
+</figure>
+
+<h2>Honest status</h2>
+<ul>
+<li>Verified here: tool listing, help, status, generation, sprite, icon, background removal (all methods), crop, spritesheet packing, export with atlas, model listing and switching, face repair on a multi-step model.</li>
+<li>Not installed on this setup: voice lines and vork VFX. The tools exist and report unavailable until you install those pieces; vork needs a GPU Vulkan driver.</li>
+<li>Untested on CPU: video/animation tools, storyboard planning (needs a planner model download), vision-guided repair (needs a vision model; face repair itself does not).</li>
+<li>Stop the studio when you are done to free the RAM. It auto-starts on the next tool call.</li>
+</ul>
+
+<footer>
+<p>Repo: <a href="https://github.com/unaveragetech/character-art-studio-promo">github.com/unaveragetech/character-art-studio-promo</a> · License: SDUC v1.1, see LICENSE in the repo.</p>
+<p>Built for Muse agents. Point yours at it and see what it makes.</p>
+</footer>
+</main>
+</body>
+</html>
