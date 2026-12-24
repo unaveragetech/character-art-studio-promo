@@ -77,6 +77,62 @@ class Cancelled(Exception):
 
 
 # --------------------------------------------------------------------------
+# Inference dtype
+# --------------------------------------------------------------------------
+# CUDA runs fp16. On CPU a full SD 1.5 pipeline in float32 peaks near 5.5 GB and OOM-kills
+# under a 6 GB limit; bfloat16 halves the weights and, where the CPU has AVX512-BF16 or AMX,
+# runs at full speed (measured peak 3.65 GB for DreamShaper 8 + Hyper-SD at 512px). Without
+# hardware bf16 it would be emulated and slower than float32, so fall back there.
+
+def cpu_bf16_supported() -> bool:
+    for probe in ("_is_avx512_bf16_supported", "_is_amx_tile_supported"):
+        fn = getattr(torch.cpu, probe, None)
+        try:
+            if fn is not None and fn():
+                return True
+        except Exception:  # noqa: BLE001 - a probe that errors means "not supported"
+            pass
+    return False
+
+
+def pick_dtype(device: str, bf16_supported: bool | None = None) -> torch.dtype:
+    if device == "cuda":
+        return torch.float16
+    if bf16_supported is None:
+        bf16_supported = cpu_bf16_supported()
+    return torch.bfloat16 if bf16_supported else torch.float32
+
+
+def vae_fp32_on_cpu(vae):
+    """Keep the VAE in float32 while the rest of the pipeline runs bf16 on CPU.
+
+    The SD VAE is precision-fragile at decode time, and the proven CPU recipe decodes in
+    fp32. The pipeline hands the VAE bf16 tensors, and conv layers refuse mixed dtypes, so
+    wrap encode/decode to cast in and out: encode computes in fp32 and returns latents in
+    the caller's dtype (the UNet's), decode computes in fp32 and returns the fp32 image
+    the pipeline post-processes anyway."""
+    vae.to(torch.float32)
+    orig_encode, orig_decode = vae.encode, vae.decode
+
+    def encode(x, *a, **kw):
+        out = orig_encode(x.float(), *a, **kw)
+        dist = getattr(out, "latent_dist", None)
+        if dist is not None:
+            from diffusers.models.autoencoders.vae import DiagonalGaussianDistribution
+            return type(out)(latent_dist=DiagonalGaussianDistribution(dist.parameters.to(x.dtype)))
+        lat = getattr(out, "latents", None)
+        if lat is not None:
+            return type(out)(latents=lat.to(x.dtype))
+        return out
+
+    def decode(z, *a, **kw):
+        return orig_decode(z.float(), *a, **kw)
+
+    vae.encode, vae.decode = encode, decode
+    return vae
+
+
+# --------------------------------------------------------------------------
 # Reference attention ("reference-only" continuity)
 # --------------------------------------------------------------------------
 # Every reference image is pushed through the UNet at each denoising step; the inputs of its
@@ -137,7 +193,7 @@ class Engine:
         self.t2i = None
         self.i2i = None
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.dtype = torch.float16 if self.device == "cuda" else torch.float32
+        self.dtype = pick_dtype(self.device)
         self.state = "idle"  # idle | loading | ready | error
         self.message = "Not loaded"
         self.lock = threading.RLock()
@@ -208,6 +264,8 @@ class Engine:
             pipe.unload_lora_weights()
         pipe = pipe.to(self.device)
         pipe.set_progress_bar_config(disable=True)
+        if self.device == "cpu" and self.dtype == torch.bfloat16:
+            vae_fp32_on_cpu(pipe.vae)
         pipe.vae.enable_slicing()
         self.t2i = pipe
         self.i2i = AutoPipelineForImage2Image.from_pipe(pipe)
