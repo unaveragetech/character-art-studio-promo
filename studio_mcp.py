@@ -248,7 +248,7 @@ TOOLSET = os.environ.get("STUDIO_MCP_TOOLSET", "all").lower()      # "core" expo
 CORE = {"help", "list_options", "studio_status", "list_assets", "show_asset", "update_asset", "generate_image", "make_sprite", "make_icon",
         "make_texture", "make_effect", "create_character", "character_view", "character_sheet", "make_portrait", "crop_subject",
         "remove_background", "stylize", "animate_sprite", "pack_spritesheet", "repair_image", "edit_region", "upscale_image",
-        "wait_for_job", "export_assets", "make_vfx", "vork_status", "vork_help"}
+        "wait_for_job", "export_assets", "make_vfx", "vork_status", "vork_help", "get_settings", "update_settings"}
 
 
 def tool():
@@ -317,7 +317,9 @@ Grukk (angry): Leave!", cast={"Grukk": "huge orc, he"})  -> wav per line
 
 ALL IDS COME FROM RESULTS. Use list_assets() to find earlier work. Use show_asset(id) to look at one.
 GPU tools wait for the result (wait=True). Pass wait=False to get a job_id, then wait_for_job(job_id).
-Ask help(topic) for: ui, characters, models, video, voice, sprites, crop, vfx, animation, textures, editing, storyboard, export, tips.
+AUTO-FIX IS ON BY DEFAULT: bad faces (and hands, when a vision model is available) are reworked after every generation.
+get_settings() / update_settings(auto_fix_faces=False) control the set-and-forget defaults; per-call arguments override.
+Ask help(topic) for: ui, characters, models, settings, video, voice, sprites, crop, vfx, animation, textures, editing, storyboard, export, tips.
 NEW TO THIS? help('ui') maps every web-UI control to its tool; list_options() lists every choice and range.""",
     "characters": """CHARACTERS (consistent across poses/outfits/expressions)
 1. create_character(name, description, style) -> makes `candidates` looks (default 3). The first is the canonical look.
@@ -371,7 +373,16 @@ pack_spritesheet(asset_ids, columns, padding, trim) packs any sprites into one a
 make_texture(description, size, tileable_axes="both"|"x"|"y") makes a seamless tile (the seam is repainted by the model)
 and a 2x2 preview. make_tileable(asset_id) fixes any existing image. stylize(id, "normal_map") makes a normal map.
 For a looping side-scroller background: generate_image a wide scene, then make_tileable(axes="x").""",
+    "settings": """GLOBAL SETTINGS (set and forget)
+get_settings() shows the defaults; update_settings(...) changes only the keys you pass and persists them.
+auto_fix_faces (default on) re-renders small faces after every generation, no vision model needed.
+auto_fix_hands (default on) re-renders hands when a vision model can locate them; without one it is skipped with a note.
+face_strength 0.3-0.8 · hand_strength 0.3-0.62 · max_faces / max_hands 1-8.
+Per-call arguments (generate_image face_detail/repair_hands, recipe auto_fix_faces/auto_fix_hands) override for one call;
+omitting them (None) uses these settings. On 1-step models (SDXS) auto-fix always skips with a note: a partial-strength
+re-render smears instead of fixing. The same toggles live in the web UI Create page, Quality loop panel.""",
     "editing": """EDITING GENERATED IMAGES
+Auto-fix already reworks faces/hands after generation (see help "settings"); these tools are for existing pictures.
 repair_image(asset_id, regions, fingers) finds faces/hands and re-renders them; fingers=5 means "a hand only counts as
 fixed when it has 5 fingers" (checked by the vision model; slower).
 ADD something to a picture: add_sticker(asset_id, "a small orange cat sitting", box=[x1,y1,x2,y2]) generates it separately, cuts it out with the segmentation
@@ -396,6 +407,7 @@ get_storyboard(project_id, full=True) shows everything editable.""",
     "ui": """EVERYTHING IN THE WEB UI IS HERE TOO
 Create page ............. generate_image (every control) · enhance_prompt · count_tokens · presets · list_options · import_image (drop an image)
 Quality loop ............ generate_image(quality={...}) · repair_image (all settings + criteria) · inspect_image · vision_model
+Auto-fix settings ....... get_settings · update_settings (Create page Quality loop toggles; per-call args override)
 Gallery ................. list_assets (search/filter/sort) · list_tags · update_asset (star/rating/tags/note) · delete_assets · compose_sheet · show_asset (metadata, history)
 Lightbox ................ show_asset · get_generation_settings · generate_image(reuse_settings_from=..) · repair_image · inspect_image
 Edit page ............... edit_region (Paint) · extend_canvas · upscale_image · make_variations · adjust_image (13 sliders + looks) · transform_image (crop/rotate/flip/resize)
@@ -447,7 +459,7 @@ Sheets also get their .json atlas written next to them. Folders cannot escape th
 @tool()
 async def help(topic: str = "start"):
     """[LEARN] How to use this server. Read topic 'start' first. Topics: start, ui, characters, sprites, crop, vfx, vork,
-    animation, textures, editing, storyboard, export, tips."""
+    animation, textures, editing, settings, storyboard, export, tips."""
     return GUIDE.get(topic.lower().strip(), "Unknown topic. Choose from: " + ", ".join(GUIDE))
 
 
@@ -516,20 +528,34 @@ async def update_asset(asset_id: str, tags: list[str] | None = None, favorite: b
 
 
 # ----------------------------------------------------------------------------------------------------- make
+def _auto_spec(auto_fix_faces, auto_fix_hands, face_strength=None, hand_strength=None) -> dict:
+    """Per-call auto-fix overrides for recipe tools; None values are omitted so the global
+    settings decide (set-and-forget). Explicit bools override for this call only."""
+    return {k: v for k, v in dict(auto_fix_faces=auto_fix_faces, auto_fix_hands=auto_fix_hands,
+                                  face_strength=face_strength, hand_strength=hand_strength).items() if v is not None}
+
+
 @tool()
 async def generate_image(prompt: str = "", count: int | None = None, width: int | None = None, height: int | None = None, styles: list | None = None,
                          negative: str | None = None, steps: int | None = None, guidance: float | None = None, scheduler: str | None = None,
                          clip_skip: int | None = None, seed: int | None = None, seed_mode: str | None = None, matrix: bool | None = None,
                          init_asset_id: str | None = None, strength: float | None = None, hires: dict | None = None, quality: dict | None = None,
                          repair: bool = False, preset: str | None = None, reuse_settings_from: str | None = None, tags: list[str] | None = None,
-                         face_detail: bool = False, face_strength: float = 0.5, wait: bool = True, ctx: Context = None) -> list:
+                         face_detail: bool | None = None, face_strength: float | None = None,
+                         repair_hands: bool | None = None, hand_strength: float | None = None,
+                         wait: bool = True, ctx: Context = None) -> list:
     """[MAKE] Free-form text-to-image / image-to-image — every control of the Create page.
     prompt: supports (word:1.3) emphasis, [word] soften, {red|blue} random choice, and with matrix=True every {a|b} group is expanded to all combinations.
     styles: list of style ids ("anime") or {"id","weight"} (weight 0.4-1.8) — ids from list_options('styles').
     width/height 256-768 (multiples of 64) · steps 1-8 (use the active model's own count from list_models: 4 for the default, below it images get soft) · guidance 0-3 (0 native; negative only applies >1) · scheduler (list_options('schedulers'))
     · clip_skip 1-3 · seed + seed_mode random|fixed|increment · count 1-64 · init_asset_id + strength 0.1-1 = image-to-image
     · hires {"enabled":true,"scale":1.5,"strength":0.45} · quality = the quality loop (list_options('quality')) or repair=True for faces+hands.
-    face_detail=True re-renders every small face (20-40 px in a full-body shot, which otherwise looks like wax) at full resolution, ~10 s per image.
+    Auto-fix is set-and-forget: face_detail=None (default) uses the global auto_fix_faces setting (on unless changed via
+    update_settings), re-rendering every small face (20-40 px in a full-body shot, which otherwise looks like wax) at full
+    resolution. face_detail=True/False overrides the setting for this call; face_strength=None uses the setting (0.5).
+    repair_hands=None likewise uses auto_fix_hands; hands need a vision model to locate, without one the pass is skipped
+    and the result notes say so. On 1-step models (SDXS) auto-fix is always skipped with a note: a partial-strength
+    re-render would smear the region instead of fixing it.
     preset: apply a saved preset by name (see presets). reuse_settings_from: asset id whose prompt/size/seed/sampler to restore (locks its seed)."""
     cat = await catalog()
     spec = cat["specs"]["create"]
@@ -575,37 +601,49 @@ async def generate_image(prompt: str = "", count: int | None = None, width: int 
         resolved.append({"text": text, "weight": float(st.get("weight", 1.0))})
     body = dict(prompt=cfg["prompt"], styles=resolved, negative=cfg["negative"], width=cfg["width"], height=cfg["height"], steps=cfg["steps"],
                 guidance=cfg["guidance"], scheduler=cfg["scheduler"], clip_skip=cfg["clip_skip"], seed_mode=cfg["seed_mode"], seed=cfg["seed"],
-                count=min(int(cfg["count"]), 64), matrix=cfg["matrix"], strength=cfg["strength"], hires=cfg["hires"], quality=cfg["quality"], tags=tags or [],
-                face_detail=bool(face_detail), face_strength=float(face_strength))
+                count=min(int(cfg["count"]), 64), matrix=cfg["matrix"], strength=cfg["strength"], hires=cfg["hires"], quality=cfg["quality"], tags=tags or [])
+    for k, v in dict(face_detail=face_detail, face_strength=face_strength, repair_hands=repair_hands, hand_strength=hand_strength).items():
+        if v is not None:   # absent = global settings decide (set-and-forget auto-fix)
+            body[k] = v
     if init_asset_id:
         body["init"] = {"image_id": init_asset_id}
     j, recs = await _run_job("/api/generate", body, ctx, wait, timeout=3600, kinds=("image",))
     if not wait:
         return [json.dumps({"ok": True, "job_id": j["id"]})]
     fixed = [r["params"]["refine"]["fixed"] for r in recs if (r["params"] or {}).get("refine")]
-    return await _finish({"count": len(recs), **({"regions_repaired": sum(fixed)} if fixed else {})}, extra_recs=recs)
+    notes = [n for r in recs for n in ((r["params"] or {}).get("auto_fix") or {}).get("notes", [])]
+    faces = sum(((r["params"] or {}).get("auto_fix") or {}).get("faces", {}).get("found", 0) for r in recs)
+    return await _finish({"count": len(recs), **({"regions_repaired": sum(fixed)} if fixed else {}),
+                          **({"auto_fix_faces_found": faces} if faces else {}),
+                          **({"auto_fix_notes": sorted(set(notes))} if notes else {})}, extra_recs=recs)
 
 
 @tool()
 async def make_sprite(description: str, style: str = "cartoon", size: int = 256, view: str = "front", remove_background: bool = True,
                       pixelate: int = 0, colors: int = 16, outline: int = 0, count: int = 1, seed: int | None = None,
+                      auto_fix_faces: bool | None = None, auto_fix_hands: bool | None = None,
+                      face_strength: float | None = None, hand_strength: float | None = None,
                       wait: bool = True, ctx: Context = None):
     """[MAKE] A game sprite: generated on a plain background, cut out, trimmed and scaled so its longest side is `size`.
     style: pixel|flat|cartoon|painted|chibi|realistic|anime|lowpoly|dark or free text. view: front|side|back|3q|topdown|isometric.
-    pixelate=N makes N-pixel blocks (try 4) with `colors` palette colours; outline=N adds an N px outline."""
+    pixelate=N makes N-pixel blocks (try 4) with `colors` palette colours; outline=N adds an N px outline.
+    auto_fix_faces/hands=None uses the global settings (on by default); True/False overrides per call. Skipped on 1-step models."""
     spec = dict(description=description, style=style, size=size, view=view, remove_background=remove_background, pixelate=pixelate, colors=colors,
-                outline=outline, count=min(count, 8), seed=seed)
+                outline=outline, count=min(count, 8), seed=seed, **_auto_spec(auto_fix_faces, auto_fix_hands, face_strength, hand_strength))
     j, recs = await _run_job("/api/game/sprite", spec, ctx, wait, kinds=("asset",))
     return json.dumps({"ok": True, "job_id": j["id"]}) if not wait else await _finish({"count": len(recs)}, extra_recs=recs)
 
 
 @tool()
 async def make_icon(description: str, style: str = "cartoon", size: int = 128, frame: str = "rounded", border_color: str = "#f5d76e",
-                    background: str = "#2b2f4a", pixelate: int = 0, count: int = 1, seed: int | None = None, wait: bool = True,
-                    ctx: Context = None):
-    """[MAKE] An inventory/ability icon: item on a framed plate. frame: rounded|circle|hex|diamond|shield|none."""
+                    background: str = "#2b2f4a", pixelate: int = 0, count: int = 1, seed: int | None = None,
+                    auto_fix_faces: bool | None = None, auto_fix_hands: bool | None = None,
+                    face_strength: float | None = None, hand_strength: float | None = None,
+                    wait: bool = True, ctx: Context = None):
+    """[MAKE] An inventory/ability icon: item on a framed plate. frame: rounded|circle|hex|diamond|shield|none.
+    auto_fix_faces/hands=None uses the global settings (on by default); True/False overrides per call. Skipped on 1-step models."""
     spec = dict(description=description, style=style, size=size, frame=frame, border_color=border_color, background=background,
-                pixelate=pixelate, count=min(count, 8), seed=seed)
+                pixelate=pixelate, count=min(count, 8), seed=seed, **_auto_spec(auto_fix_faces, auto_fix_hands, face_strength, hand_strength))
     j, recs = await _run_job("/api/game/icon", spec, ctx, wait, kinds=("asset",))
     return json.dumps({"ok": True, "job_id": j["id"]}) if not wait else await _finish({"count": len(recs)}, extra_recs=recs)
 
@@ -758,6 +796,30 @@ async def remove_model(model: str) -> str:
     return _j(await call("DELETE", f"/api/models/{model}"))
 
 
+# ----------------------------------------------------------------------------------------------------- global settings
+@tool()
+async def get_settings() -> str:
+    """[SETTINGS] The set-and-forget global defaults: auto_fix_faces / auto_fix_hands (both on by default), face_strength,
+    hand_strength, max_faces, max_hands. Generation tools use these whenever their per-call auto-fix arguments are omitted
+    (None); an explicit True/False on a call overrides for that call only. On 1-step models (SDXS) auto-fix is always
+    skipped with a note, because a partial-strength re-render would smear the region."""
+    return _j(await call("GET", "/api/settings"))
+
+
+@tool()
+async def update_settings(auto_fix_faces: bool | None = None, face_strength: float | None = None, max_faces: int | None = None,
+                          auto_fix_hands: bool | None = None, hand_strength: float | None = None, max_hands: int | None = None) -> str:
+    """[SETTINGS] Change the set-and-forget global defaults; only the arguments you pass change, the rest keep their values.
+    Persisted in library/settings.json (the selected model key is preserved). face_strength 0.3-0.8 (low keeps the original
+    face, high redraws it) · hand_strength 0.3-0.62 · max_faces/max_hands 1-8. Hands also need a vision model to locate;
+    without one the hand pass is skipped with a note in the result. Returns the effective settings."""
+    body = {k: v for k, v in dict(auto_fix_faces=auto_fix_faces, face_strength=face_strength, max_faces=max_faces,
+                                  auto_fix_hands=auto_fix_hands, hand_strength=hand_strength, max_hands=max_hands).items() if v is not None}
+    if not body:
+        raise ValueError("pass at least one setting to change")
+    return _j(await call("POST", "/api/settings", body))
+
+
 # ----------------------------------------------------------------------------------------------------- video
 @tool()
 async def animate_image(asset_id: str, prompt: str = "", motion: str = "", frames: int = 16, strength: float = 0.65, fps: int = 12, loop: str = "loop",
@@ -889,10 +951,14 @@ async def voice_check(asset_id: str, text: str = "") -> str:
 # ----------------------------------------------------------------------------------------------------- characters
 @tool()
 async def create_character(name: str, description: str, style: str = "painted", candidates: int = 3, width: int = 448, height: int = 640,
-                           seed: int | None = None, wait: bool = True, ctx: Context = None):
+                           seed: int | None = None, auto_fix_faces: bool | None = None, auto_fix_hands: bool | None = None,
+                           face_strength: float | None = None, hand_strength: float | None = None,
+                           wait: bool = True, ctx: Context = None):
     """[CHARACTER] Design a character. Produces `candidates` full-body looks; candidate 0 is canonical. Describe visible
-    traits (hair, clothes, colours, items) in under ~25 words. style: see make_sprite. Use the returned character_id."""
-    spec = dict(name=name, description=description, style=style, candidates=candidates, width=width, height=height, seed=seed)
+    traits (hair, clothes, colours, items) in under ~25 words. style: see make_sprite. Use the returned character_id.
+    auto_fix_faces/hands=None uses the global settings (on by default); True/False overrides per call. Skipped on 1-step models."""
+    spec = dict(name=name, description=description, style=style, candidates=candidates, width=width, height=height, seed=seed,
+                **_auto_spec(auto_fix_faces, auto_fix_hands, face_strength, hand_strength))
     j, recs = await _run_job("/api/game/character", spec, ctx, wait, kinds=("asset",))
     if not wait:
         return json.dumps({"ok": True, "job_id": j["id"]})
@@ -915,23 +981,31 @@ async def list_characters():
 
 @tool()
 async def character_view(character_id: str, prompt: str, count: int = 1, remove_background: bool = True, max_size: int = 0, consistency: float = 1.0,
-                         keep_background: bool = False, also_reference: list[str] | None = None, seed: int | None = None, wait: bool = True,
-                         ctx: Context = None):
+                         keep_background: bool = False, also_reference: list[str] | None = None, seed: int | None = None,
+                         auto_fix_faces: bool | None = None, auto_fix_hands: bool | None = None,
+                         face_strength: float | None = None, hand_strength: float | None = None,
+                         wait: bool = True, ctx: Context = None):
     """[CHARACTER] The same character in any pose, outfit, action or expression. prompt e.g. "running", "attack pose with
     sword", "wearing a winter coat", "portrait, laughing". Returns cut-out sprites. consistency 0-1 (1 = strict).
-    also_reference: extra asset ids (e.g. a previous view) that guide the pose/outfit a little."""
+    also_reference: extra asset ids (e.g. a previous view) that guide the pose/outfit a little.
+    auto_fix_faces/hands=None uses the global settings (on by default); True/False overrides per call. Skipped on 1-step models."""
     spec = dict(character_id=character_id, prompt=prompt, count=min(count, 8), remove_background=remove_background, max_size=max_size or None,
-                consistency=consistency, keep_background=keep_background, also_reference=also_reference or [], seed=seed)
+                consistency=consistency, keep_background=keep_background, also_reference=also_reference or [], seed=seed,
+                **_auto_spec(auto_fix_faces, auto_fix_hands, face_strength, hand_strength))
     j, recs = await _run_job("/api/game/character_view", spec, ctx, wait, kinds=("asset",))
     return json.dumps({"ok": True, "job_id": j["id"]}) if not wait else await _finish({"count": len(recs)}, extra_recs=recs)
 
 
 @tool()
 async def character_sheet(character_id: str, views: list[str] | None = None, expressions: list[str] | None = None, max_size: int = 512,
-                          seed: int = 0, wait: bool = True, ctx: Context = None):
+                          seed: int = 0, auto_fix_faces: bool | None = None, auto_fix_hands: bool | None = None,
+                          face_strength: float | None = None, hand_strength: float | None = None,
+                          wait: bool = True, ctx: Context = None):
     """[CHARACTER] A turnaround/expression atlas. Default views: front, three-quarter, side, back. expressions e.g.
-    ["happy","angry","sad"] adds head-and-shoulders portraits. Returns one sheet asset with atlas JSON."""
-    spec = dict(character_id=character_id, views=views, expressions=expressions, max_size=max_size, seed=seed)
+    ["happy","angry","sad"] adds head-and-shoulders portraits. Returns one sheet asset with atlas JSON.
+    auto_fix_faces/hands=None uses the global settings (on by default); True/False overrides per call. Skipped on 1-step models."""
+    spec = dict(character_id=character_id, views=views, expressions=expressions, max_size=max_size, seed=seed,
+                **_auto_spec(auto_fix_faces, auto_fix_hands, face_strength, hand_strength))
     j, recs = await _run_job("/api/game/character_sheet", spec, ctx, wait, timeout=1800, kinds=("sheet",))
     return json.dumps({"ok": True, "job_id": j["id"]}) if not wait else await _finish({}, extra_recs=recs)
 
@@ -1089,8 +1163,8 @@ def _mask_data_url(box, boxes, mask_png_base64) -> str:
 async def improve_faces(asset_id: str, strength: float = 0.5, max_faces: int = 4, wait: bool = True, ctx: Context = None) -> list:
     """[EDIT] Face detail pass (Edit > Faces): finds the faces in a picture and re-renders each at full resolution, then blends it back. In a medium or
     full-body shot a face is only 20-40 px wide, which Stable Diffusion draws as wax with odd eyes; this fixes it in ~10 s with no vision model.
-    Faces that are already large are left alone. strength 0.3-0.8: low keeps the original face, high redraws it. Storyboards do this automatically
-    (settings face_detail); here it is for any picture."""
+    Faces that are already large are left alone. strength 0.3-0.8: low keeps the original face, high redraws it. Generation does this
+    automatically when auto_fix_faces is on (get_settings/update_settings); here it is for any existing picture."""
     j, recs = await _run_job("/api/tools/facefix", dict(id=asset_id, strength=strength, max_faces=max_faces), ctx, wait)
     return [json.dumps({"ok": True, "job_id": j["id"]})] if not wait else await _finish({"note": "faces re-rendered at full resolution"}, extra_recs=recs)
 

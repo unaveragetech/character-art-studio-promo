@@ -119,10 +119,21 @@ export function initCreate(root) {
   const imgAcc = accordion('Image to image', 'image', [dz, fileIn, strS, strHint], false, 'off');
   drawDz();
 
-  // ---------------------------------------------------------- quality loop
+  // ---------------------------------------------------------- quality loop + global auto-fix settings
   const qc = qualityControls(C.quality, () => { save(); qualAcc.sum(C.quality.enabled ? 'on' : 'off'); upd(); });
-  const faceT = toggle('Face detail pass', !!C.face_detail, (v) => { C.face_detail = v; save(); }, 'Finds small faces (in full-body and group shots they are only 20-40 px wide, which looks like wax) and re-renders each at full resolution. About 10 s per image, no vision model needed.');
-  const qualAcc = accordion('Quality loop', 'sparkles', [faceT, qc], false, C.quality.enabled ? 'on' : 'off');
+  // Set-and-forget defaults live on the server (library/settings.json), shared with the MCP tools:
+  // these toggles edit them directly, and generations omit per-call values so the settings decide.
+  const G = { auto_fix_faces: true, face_strength: 0.5, auto_fix_hands: true, hand_strength: 0.5 };
+  const putSetting = (k, v) => { G[k] = v; api('/api/settings', { method: 'POST', body: { [k]: v } }).catch((e) => toast(e.message, 'err')); };
+  const faceT = toggle('Auto-fix faces', G.auto_fix_faces, (v) => putSetting('auto_fix_faces', v), 'Set and forget: after every generation, small faces (20-40 px in full-body and group shots, which looks like wax) are re-rendered at full resolution. No vision model needed. Skipped on 1-step models, where it would smear.');
+  const faceStr = slider({ label: 'Face fix strength', min: .3, max: .8, step: .05, value: G.face_strength, fmt: (v) => v.toFixed(2), onInput: (v) => putSetting('face_strength', v), hint: 'Low keeps the original face, high redraws it.' });
+  const handT = toggle('Auto-fix hands', G.auto_fix_hands, (v) => putSetting('auto_fix_hands', v), 'Set and forget: hands are re-rendered after every generation when a vision model can locate them; without one this is skipped with a note. Skipped on 1-step models.');
+  const handStr = slider({ label: 'Hand fix strength', min: .3, max: .62, step: .02, value: G.hand_strength, fmt: (v) => v.toFixed(2), onInput: (v) => putSetting('hand_strength', v), hint: 'Higher redraws more; too high hallucinates extra fingers.' });
+  api('/api/settings').then((r) => {
+    Object.assign(G, r.settings || {});
+    faceT.set(G.auto_fix_faces); faceStr.set(G.face_strength); handT.set(G.auto_fix_hands); handStr.set(G.hand_strength);
+  }).catch(() => { /* defaults shown; server unreachable */ });
+  const qualAcc = accordion('Quality loop', 'sparkles', [faceT, faceStr, handT, handStr, qc], false, C.quality.enabled ? 'on' : 'off');
 
   // ---------------------------------------------------------- presets
   const presetName = h('input', { type: 'text', placeholder: 'Preset name' });
@@ -186,7 +197,8 @@ export function initCreate(root) {
     prompt: C.prompt, styles: styleText(C.styles), negative: C.negative, width: C.width, height: C.height, steps: C.steps,
     guidance: C.guidance, scheduler: C.scheduler, clip_skip: C.clip_skip, seed_mode: C.seed_mode, seed: C.seed ? +C.seed : null,
     count: C.count, matrix: C.matrix, init: C.init ? (C.init.image_id ? { image_id: C.init.image_id } : { upload_id: C.init.upload_id }) : null,
-    strength: C.strength, hires: C.hires, quality: C.quality, face_detail: !!C.face_detail, face_strength: 0.5,
+    strength: C.strength, hires: C.hires, quality: C.quality,
+    // no face_detail/repair_hands here: absent means the global auto-fix settings decide
   });
   async function generate() {
     if (!C.prompt.trim()) return toast('Write a prompt first', 'err');

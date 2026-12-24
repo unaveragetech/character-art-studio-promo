@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from . import facefix, gamekit, motion, stitch, tools, flowtrans
+from . import autofix, facefix, gamekit, motion, stitch, tools, flowtrans
 from .refine import Inspector, merge_opts, pick_best, refine_image
 from .engine import Cancelled, Engine, ease
 from .store import IMG_DIR, THUMB_DIR, LIB, Store, new_id
@@ -393,18 +393,15 @@ class Studio:
                 else:
                     bi = 0
                 img, seed = cands[bi]
-                if spec.get("face_detail"):
-                    try:
-                        job.update(message="Face detail")
-                        img, _faces = facefix.fix_faces(self.engine, img, p["prompt"], strength=float(spec.get("face_strength", 0.5)), seed=int(seed or 0),
-                                                        progress=lambda m_: job.update(message=m_), cancelled=lambda: job.cancelled)
-                    except Cancelled:
-                        raise
-                    except Exception:   # noqa: BLE001
-                        log.exception("face detail pass failed")
+                # Set-and-forget auto-fix: absent spec values fall back to the global settings
+                # (auto_fix_faces / auto_fix_hands, both on by default); explicit values win.
+                img, auto_report = autofix.apply_auto_fix(
+                    self.engine, self.inspector, img, p["prompt"], spec, seed=int(seed or 0),
+                    progress=lambda m_: job.update(message=m_), cancelled=lambda: job.cancelled, params=p)
                 ms = int((time.time() - t0) * 1000)
                 params = {k: v for k, v in p.items() if k not in ("init", "prompt", "negative")}
-                params.update(base_prompt=text, styles=spec.get("styles"), has_init=init is not None, seed=seed)
+                params.update(base_prompt=text, styles=spec.get("styles"), has_init=init is not None, seed=seed,
+                              auto_fix=auto_report)
                 if best_log:
                     params["best_of"] = {"n": tries, "picked": bi + 1, "log": best_log}
                 rec = self.finalize(

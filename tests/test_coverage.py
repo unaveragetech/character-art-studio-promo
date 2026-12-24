@@ -37,6 +37,8 @@ U = "ui"
 COVER = {
     # --- Face detail, HD export
     "toggle:Face detail pass": "generate_image.face_detail | update_storyboard.settings.face_detail", "Face detail strength": "update_storyboard.settings.face_strength",
+    "toggle:Auto-fix faces": "update_settings.auto_fix_faces | generate_image.face_detail", "Face fix strength": "update_settings.face_strength",
+    "toggle:Auto-fix hands": "update_settings.auto_fix_hands | generate_image.repair_hands", "Hand fix strength": "update_settings.hand_strength",
     "Most faces": "improve_faces.max_faces", "btn:Improve faces": "improve_faces.asset_id", "btn:Faces": "improve_faces.asset_id",
     "HD export (super-resolution)": "update_storyboard.settings.export_scale", "seg:×3": "update_storyboard.settings.export_scale",
     # --- Sticker mode + seamless paint

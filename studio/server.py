@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from . import gamekit, models, motion, stitch, tools
+from . import settings as user_settings
 from .engine import SCHEDULERS, Cancelled, Engine
 from .store import IMG_DIR, LIB, THUMB_DIR, Store, new_id
 from .styles import CATEGORIES, EXAMPLES, NEGATIVE_DEFAULT, STYLES
@@ -170,6 +171,22 @@ def status():
         "stats": store.stats(),
         "jobs": [j.view() for j in list(jobs.jobs.values())[-30:]],
     }
+
+
+# ---------------------------------------------------------------- global settings
+@app.get("/api/settings")
+def get_settings():
+    """Set-and-forget defaults (auto-fix faces/hands). Stored in library/settings.json
+    alongside the selected model; per-call spec values override these."""
+    return {"settings": user_settings.load_settings(), "defaults": user_settings.DEFAULTS}
+
+
+@app.post("/api/settings")
+def post_settings(body: dict = Body(...)):
+    try:
+        return {"settings": user_settings.update_settings(body), "defaults": user_settings.DEFAULTS}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 # ---------------------------------------------------------------- models

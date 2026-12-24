@@ -15,6 +15,7 @@ import numpy as np
 from fastapi import APIRouter, Body, HTTPException
 from PIL import Image, ImageChops, ImageFilter
 
+from . import autofix
 from . import gamekit as gk
 from . import vork as vk
 from . import tools
@@ -119,6 +120,14 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
         if atlas:
             (IMG_DIR / (Path(rec["file"]).stem + ".json")).write_text(json.dumps({**atlas, "meta": {**atlas["meta"], "image": rec["file"]}}, indent=2), encoding="utf-8")
         return rec
+
+    def auto_fix(spec, img, prompt, seed, job):
+        """Set-and-forget face/hand rework on a freshly generated recipe image, before any
+        cut-out, so the alpha comes from the fixed picture. Texture/effect recipes skip this:
+        they render patterns and VFX frames, not people, and a face pass would only cost time
+        and risk the tile seam / frame coherence."""
+        return autofix.apply_auto_fix(engine, inspector, img, prompt, spec, seed=int(seed or 0),
+                                      progress=lambda m: job.update(message=m), cancelled=lambda: job.cancelled)
 
     def locate(img: Image.Image, kinds):
         regs, src = None, "vision"
@@ -410,7 +419,8 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
             seed = rng.randint(0, 2**31 - 1)
             prompt = compose_prompt(f"{desc}, {VIEWS['front']}, standing, neutral pose, {BG}", [{"text": st, "weight": 1.0}] if st else [])
             img = engine.generate(gen_params(spec, w, h, seed, prompt=prompt, negative=""), on_step=lambda a, b: job.step(a, b))
-            rec = save(img, None, "character_candidate", {"character": cid, "name": name}, tags=["character", f"char:{name}"], prompt=prompt, seed=seed)
+            img, auto_report = auto_fix(spec, img, prompt, seed, job)
+            rec = save(img, None, "character_candidate", {"character": cid, "name": name, "auto_fix": auto_report}, tags=["character", f"char:{name}"], prompt=prompt, seed=seed)
             cands.append(rec["id"])
             job.image(rec)
             job.update(done=k + 1)
@@ -438,6 +448,7 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
             prompt = compose_prompt(f"{spec['prompt']}, {d['description']}{tail}", [{"text": st, "weight": 1.0}] if st else [])
             img = engine.generate(gen_params(spec, w, h, seed, prompt=prompt, negative="", refs=[(canon, 1.0)] + extra, ref_strength=float(spec.get("consistency", 1.0))),
                                   on_step=lambda a, b: job.step(a, b))
+            img, auto_report = auto_fix(spec, img, prompt, seed, job)
             raw = save(img, None, "character_view_raw", {"character": c["id"]}, kind="raw", tags=["character", f"char:{c['name']}"], prompt=prompt, seed=seed)
             final = img.convert("RGBA")
             info = {}
@@ -448,7 +459,7 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
             if spec.get("max_size"):
                 kk = int(spec["max_size"]) / max(final.size)
                 final = final.resize((max(1, round(final.width * kk)), max(1, round(final.height * kk))), Image.LANCZOS)
-            rec = save(final, raw, "character_view", {"character": c["id"], "view": spec["prompt"], **info}, tags=["character", f"char:{c['name']}"], prompt=prompt, seed=seed)
+            rec = save(final, raw, "character_view", {"character": c["id"], "view": spec["prompt"], "auto_fix": auto_report, **info}, tags=["character", f"char:{c['name']}"], prompt=prompt, seed=seed)
             d.setdefault("views", []).append({"id": rec["id"], "prompt": spec["prompt"]})
             job.image(rec)
             job.update(done=k + 1)
@@ -485,7 +496,8 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
                 raise Cancelled()
             before = set(i["id"] for i in store.list_images(kinds=["asset"], limit=500)["items"])
             run_character_view(_Sub(job), {"character_id": c["id"], "prompt": f"{v}, standing, neutral pose" if k < len(views) else v, "count": 1,
-                                     "seed": (spec.get("seed") or 0) + k, "max_size": spec.get("max_size", 512), "keep_background": False})
+                                     "seed": (spec.get("seed") or 0) + k, "max_size": spec.get("max_size", 512), "keep_background": False,
+                                     **{k2: spec[k2] for k2 in ("auto_fix_faces", "auto_fix_hands", "face_strength", "hand_strength") if spec.get(k2) is not None}})
             fresh = [i for i in store.list_images(kinds=["asset"], limit=20)["items"] if i["id"] not in before]
             if fresh:
                 ids.append(fresh[0]["id"])
@@ -546,6 +558,11 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
             seed = rng.randint(0, 2**31 - 1)
             prompt = compose_prompt(f"{spec['description']}, game sprite, {view}, {BG}", [{"text": st, "weight": 1.0}] if st else [])
             img, cut, info = isolated_subject(spec, int(spec.get("width", 512)), int(spec.get("height", 512)), seed, prompt, job)
+            img, auto_report = auto_fix(spec, img, prompt, seed, job)
+            if spec.get("remove_background", True):
+                cut, info = gk.remove_background(img)   # cut out the fixed picture, not the pre-fix one
+            else:
+                cut = img.convert("RGBA")
             raw = save(img, None, "sprite_raw", {}, kind="raw", tags=["sprite"], prompt=prompt, seed=seed)
             cut, _ = gk.autocrop(cut, 2)
             kk = size / max(cut.size)
@@ -554,7 +571,7 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
                 cut = gk.pixelate(cut, int(spec["pixelate"]), colors=int(spec.get("colors", 16)))
             if spec.get("outline"):
                 cut = gk.outline(cut, spec.get("outline_color", "#101018"), int(spec["outline"]))
-            rec = save(cut, raw, "sprite", {"style": spec.get("style"), "view": spec.get("view", "front"), **info}, tags=["sprite"], prompt=prompt, seed=seed)
+            rec = save(cut, raw, "sprite", {"style": spec.get("style"), "view": spec.get("view", "front"), "auto_fix": auto_report, **info}, tags=["sprite"], prompt=prompt, seed=seed)
             job.image(rec)
             job.update(done=k + 1)
 
@@ -570,13 +587,15 @@ def build_router(studio, store, jobs, Job, engine) -> APIRouter:
             seed = rng.randint(0, 2**31 - 1)
             prompt = compose_prompt(f"{spec['description']}, single game item icon, centered, isolated on plain flat light grey background, no shadow", [{"text": st, "weight": 1.0}] if st else [])
             img, cut, _ = isolated_subject({**spec, "remove_background": True}, 512, 512, seed, prompt, job)
+            img, auto_report = auto_fix(spec, img, prompt, seed, job)
+            cut, _ = gk.remove_background(img)
             raw = save(img, None, "icon_raw", {}, kind="raw", tags=["icon"], prompt=prompt, seed=seed)
             frame = spec.get("frame", "rounded")
             out = gk.frame_icon(cut, frame, size, int(spec.get("border", 4)), spec.get("border_color", "#f5d76e"), spec.get("background", "#2b2f4a"), spec.get("background2", "#171a2e"), 0.12) \
                 if frame != "none" else gk.autocrop(cut, 2)[0].resize((size, size), Image.LANCZOS)
             if spec.get("pixelate"):
                 out = gk.pixelate(out, int(spec["pixelate"]), colors=int(spec.get("colors", 16)))
-            rec = save(out, raw, "icon", {"frame": frame}, tags=["icon"], prompt=prompt, seed=seed)
+            rec = save(out, raw, "icon", {"frame": frame, "auto_fix": auto_report}, tags=["icon"], prompt=prompt, seed=seed)
             job.image(rec)
             job.update(done=k + 1)
 

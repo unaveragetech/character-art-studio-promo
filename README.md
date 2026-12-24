@@ -6,7 +6,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![GPU](https://img.shields.io/badge/GPU-NVIDIA%208%20GB-76B900?logo=nvidia&logoColor=white)
-![MCP](https://img.shields.io/badge/MCP-80%20tools-ff7ab6)
+![MCP](https://img.shields.io/badge/MCP-82%20tools-ff7ab6)
 ![VFX](https://img.shields.io/badge/VFX-vork%200.9.4-f97316)
 
 A local, offline AI art studio for Windows. It makes consistent characters, edits and extends images, builds storyboards,
@@ -106,7 +106,7 @@ Measured with the local 4 B vision model: localisation is accurate; absolute 0â€
 * **Upscale**: Lanczos + tiled img2img detail pass with feathered overlap, up to 4096 px. The step count is chosen so the detail pass always gets at least 3 real denoise steps (it used to get one, which added almost nothing; measured sharpness 84 to 117 at the default strength).
 
 ## Use it from an AI agent (MCP): game assets on demand
-`studio_mcp.py` is an [MCP](https://modelcontextprotocol.io) server that exposes the studio as **80 tools** an agent can call: consistent characters,
+`studio_mcp.py` is an [MCP](https://modelcontextprotocol.io) server that exposes the studio as **82 tools** an agent can call: consistent characters,
 sprites, icons, tileable textures, VFX sheets, head/bust/body crops, procedural animation, atlas packing, editing, repair, storyboards and export. It is a thin client
 of the running studio (one process owns the GPU) and **starts the studio for you** if it is not running.
 
@@ -214,7 +214,7 @@ studio/stitch.py    shot planner, LLM,  studio/tasks.py    job bodies (generate,
                     sheets, GIF/MP4     studio/server.py   FastAPI REST + WebSocket job events
 studio/gamekit.py   sprite ops: cut-out, crop,     studio/game.py     game-asset API: characters, sprites, VFX,
                     pixel art, FX, atlas                       textures, crop, animate, export
-studio_mcp.py       MCP server (75 tools)           studio/static/     single-page UI (ES modules, no build step)
+studio_mcp.py       MCP server (82 tools)           studio/static/     single-page UI (ES modules, no build step)
 tests/run_modes.py  end-to-end mode suite           tests/test_mcp.py  agent session over real MCP
 ```
 Jobs run one at a time on a worker thread and stream progress over a WebSocket. Everything is saved under `library/` (`library/trash` holds deleted files).
